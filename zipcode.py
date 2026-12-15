@@ -28,13 +28,56 @@ except ImportError:
     tiktoken = None
 
 APP_NAME = "ZipCode"
-APP_VERSION = "6.5.0-aether"
+APP_VERSION = "6.6.0-prism"
 AUTHOR_NAME = "Adnaan Shah"
 AUTHOR_EMAIL = "adnaan.shah.dev@gmail.com"
 AUTHOR_GITHUB = "adnaanzshah"
 AUTHOR_LINKEDIN = "adnaanzshah"
 END_SIGNAL = "~PKT_END"
 MANIFEST_FILENAME = ".zipcode_manifest.json"
+SESSION_FILENAME = ".zipcode_session.json"
+MAX_STICKY_USECASE_RUNS = 5
+
+USECASE_CATALOG: Dict[str, Dict[str, str]] = {
+    "full-audit": {
+        "id": "1",
+        "key": "full-audit",
+        "title": "Full Codebase Audit & Refactor",
+        "desc": "Full code bodies, stripped comments, packed lines, complete context",
+    },
+    "architecture": {
+        "id": "2",
+        "key": "architecture",
+        "title": "Architecture & System Map",
+        "desc": "Signatures & structure first for rapid system comprehension",
+    },
+    "bug-hunt": {
+        "id": "3",
+        "key": "bug-hunt",
+        "title": "Bug Hunt & Targeted Fix",
+        "desc": "Focus-ranked files with full implementation bodies",
+    },
+    "data-science": {
+        "id": "4",
+        "key": "data-science",
+        "title": "Data & Notebook Inspection",
+        "desc": "Smart schema + sample extraction for CSV/TSV/JSONL/IPYNB",
+    },
+    "fast-context": {
+        "id": "5",
+        "key": "fast-context",
+        "title": "Ultra-Compact Context Budget",
+        "desc": "Tight token budget (~4k/pkt) + aggressive line & skeleton packing",
+    },
+    "custom": {
+        "id": "6",
+        "key": "custom",
+        "title": "Custom / Manual Flags",
+        "desc": "Honor exact CLI flags without preset overrides",
+    },
+}
+
+USECASE_BY_ID: Dict[str, str] = {v["id"]: k for k, v in USECASE_CATALOG.items()}
 
 PROTECTED_SYSTEM_PATHS = {
     "/",
@@ -181,10 +224,7 @@ SECRET_CONTENT_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
     ("GitHub Token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b")),
     ("OpenAI / Anthropic Key", re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}\b")),
     ("Slack Token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
-    (
-        "Private Key Block",
-        re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"),
-    ),
+    ("Private Key Block", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----")),
     (
         "Bearer / Password Assignment",
         re.compile(
@@ -271,6 +311,207 @@ SIGNATURE_LINE_PATTERNS: Dict[str, re.Pattern[str]] = {
 }
 
 
+class TerminalUI:
+    """Modern terminal renderer with automatic TTY/NO_COLOR detection."""
+
+    def __init__(self, quiet: bool = False) -> None:
+        self.quiet = quiet
+        self.color = (
+            sys.stdout.isatty()
+            and os.environ.get("NO_COLOR") is None
+            and os.environ.get("TERM", "").lower() != "dumb"
+        )
+
+    def _s(self, code: str, text: str) -> str:
+        if not self.color:
+            return text
+        return f"\033[{code}m{text}\033[0m"
+
+    def cyan(self, text: str) -> str:
+        return self._s("1;36", text)
+
+    def violet(self, text: str) -> str:
+        return self._s("1;35", text)
+
+    def green(self, text: str) -> str:
+        return self._s("1;32", text)
+
+    def amber(self, text: str) -> str:
+        return self._s("1;33", text)
+
+    def dim(self, text: str) -> str:
+        return self._s("2", text)
+
+    def print_banner(self, subtitle: str) -> None:
+        if self.quiet:
+            return
+        w = 66
+        top = "╭" + "─" * (w - 2) + "╮"
+        bot = "╰" + "─" * (w - 2) + "╯"
+        title_line = f"  {APP_NAME} v{APP_VERSION}  ·  {subtitle}"
+        print(self.cyan(top))
+        print(self.cyan("│") + self.violet(title_line.ljust(w - 2)) + self.cyan("│"))
+        print(self.cyan(bot))
+
+    def print_section(self, title: str) -> None:
+        if self.quiet:
+            return
+        print(f"\n{self.cyan('▸')} {self.violet(title)}")
+        print(self.dim("  " + "─" * 60))
+
+    def print_kv(self, key: str, value: str) -> None:
+        if self.quiet:
+            return
+        print(f"  {self.dim(key.ljust(22))} {self.green(value)}")
+
+
+def normalize_usecase(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    val = raw.strip().lower().replace("_", "-")
+    if val in USECASE_BY_ID:
+        return USECASE_BY_ID[val]
+    if val in USECASE_CATALOG:
+        return val
+    aliases = {
+        "audit": "full-audit",
+        "full": "full-audit",
+        "arch": "architecture",
+        "map": "architecture",
+        "bug": "bug-hunt",
+        "debug": "bug-hunt",
+        "fix": "bug-hunt",
+        "data": "data-science",
+        "notebook": "data-science",
+        "csv": "data-science",
+        "fast": "fast-context",
+        "compact": "fast-context",
+        "manual": "custom",
+    }
+    return aliases.get(val)
+
+
+def load_usecase_session(session_path: Path) -> Dict[str, object]:
+    if not session_path.is_file():
+        return {}
+    try:
+        data = json.loads(session_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_usecase_session(
+    session_path: Path, usecase_key: str, remaining_runs: int
+) -> None:
+    session_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "active_usecase": usecase_key,
+        "remaining_runs": max(0, remaining_runs),
+        "max_sticky_runs": MAX_STICKY_USECASE_RUNS,
+        "updated_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    session_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def prompt_usecase_switch(ui: TerminalUI) -> str:
+    """Interactive switch-case prompt when no CLI flag or active 5-run session applies."""
+    ui.print_banner("DYNAMIC USE-CASE SELECTOR")
+    print(f"\n  {ui.amber('Select a workflow use case (applies for up to 5 runs):')}\n")
+    for key in [
+        "full-audit",
+        "architecture",
+        "bug-hunt",
+        "data-science",
+        "fast-context",
+        "custom",
+    ]:
+        meta = USECASE_CATALOG[key]
+        print(
+            f"   {ui.cyan('[' + meta['id'] + ']')} {ui.violet(meta['title'].ljust(30))} "
+            f"{ui.dim('— ' + meta['desc'])}"
+        )
+
+    default_key = "full-audit"
+    if not sys.stdin or not sys.stdin.isatty():
+        print(f"\n  {ui.dim('Non-interactive terminal detected; defaulting to full-audit.')}")
+        return default_key
+
+    while True:
+        try:
+            choice = input(f"\n  {ui.green('Switch choice [1-6 or name, Enter=1]:')} ").strip()
+        except EOFError:
+            return default_key
+        if not choice:
+            return default_key
+        matched = normalize_usecase(choice)
+        if matched:
+            return matched
+        print(f"  {ui.amber('Invalid selection. Choose 1-6 or a use-case name.')}")
+
+
+def resolve_effective_usecase(
+    args: argparse.Namespace, session_path: Path, ui: TerminalUI
+) -> Tuple[str, str]:
+    explicit_uc = normalize_usecase(args.usecase)
+    if args.usecase and not explicit_uc:
+        print(
+            f"[✗] Unknown --usecase '{args.usecase}'. Valid options: {', '.join(USECASE_CATALOG.keys())} or 1-6.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    session = load_usecase_session(session_path)
+    saved_uc = normalize_usecase(str(session.get("active_usecase", "")))
+    saved_rem = int(session.get("remaining_runs", 0) or 0)
+
+    if explicit_uc:
+        save_usecase_session(session_path, explicit_uc, MAX_STICKY_USECASE_RUNS - 1)
+        return explicit_uc, f"flag --usecase (run 1/{MAX_STICKY_USECASE_RUNS} sticky)"
+
+    if not args.switch_usecase and saved_uc and saved_rem > 0:
+        run_num = (MAX_STICKY_USECASE_RUNS - saved_rem) + 1
+        save_usecase_session(session_path, saved_uc, saved_rem - 1)
+        return saved_uc, f"sticky session (run {run_num}/{MAX_STICKY_USECASE_RUNS})"
+
+    chosen = prompt_usecase_switch(ui)
+    save_usecase_session(session_path, chosen, MAX_STICKY_USECASE_RUNS - 1)
+    reason = "switch-case prompt" if args.switch_usecase else "initial switch-case (run 1/5 sticky)"
+    return chosen, reason
+
+
+def apply_usecase_to_args(args: argparse.Namespace, usecase_key: str) -> None:
+    """Switch-case dispatcher tailoring packing parameters to the active use case."""
+    match usecase_key:
+        case "full-audit":
+            if not args.skeleton and args.auto_skeleton_chars == 60000:
+                args.auto_skeleton_chars = 0
+        case "architecture":
+            if not getattr(args, "_explicit_skeleton", False):
+                args.skeleton = True
+        case "bug-hunt":
+            if not args.skeleton and args.auto_skeleton_chars == 60000:
+                args.auto_skeleton_chars = 0
+            if not args.focus and sys.stdin and sys.stdin.isatty():
+                try:
+                    q = input("  Focus file or symbol name (Enter for all): ").strip()
+                    if q:
+                        args.focus = q
+                except EOFError:
+                    pass
+        case "data-science":
+            args.smart_data = True
+        case "fast-context":
+            if args.target_tokens is None:
+                args.target_tokens = 4000
+                args.max_chars = max(2000, args.target_tokens * 4)
+                args.max_lines = max(80, args.target_tokens // 12)
+        case "custom":
+            pass
+        case _:
+            pass
+
+
 def est_chars(n: int) -> int:
     return 0 if n <= 0 else max(1, (n + 3) // 4)
 
@@ -296,7 +537,6 @@ def sha256_text(text: str) -> str:
 
 
 def extract_code_skeleton(content: str, ext: str) -> str:
-    """Extract structural declarations/signatures while keeping compact context."""
     ext_l = ext.lower()
     pat = SIGNATURE_LINE_PATTERNS.get(ext_l)
     lines = content.splitlines()
@@ -315,7 +555,6 @@ def extract_code_skeleton(content: str, ext: str) -> str:
 
 
 def summarize_smart_data(rel_path: str, content: str, sample_rows: int = 5) -> str:
-    """Compact schema + sample summary for CSV/TSV/JSONL/IPYNB files."""
     ext = Path(rel_path).suffix.lower()
     if ext in {".csv", ".tsv"}:
         delim = "\t" if ext == ".tsv" else ","
@@ -372,9 +611,7 @@ def summarize_smart_data(rel_path: str, content: str, sample_rows: int = 5) -> s
                 ctype = cell.get("cell_type", "unknown")
                 src_lines = cell.get("source", [])
                 src_txt = (
-                    "".join(src_lines)
-                    if isinstance(src_lines, list)
-                    else str(src_lines)
+                    "".join(src_lines) if isinstance(src_lines, list) else str(src_lines)
                 )
                 first_line = next(
                     (l.strip() for l in src_txt.splitlines() if l.strip()), ""
@@ -392,7 +629,6 @@ def summarize_smart_data(rel_path: str, content: str, sample_rows: int = 5) -> s
 def compute_focus_scores(
     items: List[Tuple[int, str, str, str]], focus_query: Optional[str]
 ) -> Dict[str, int]:
-    """Score files by relevance to a target file path or symbol name."""
     if not focus_query or not focus_query.strip():
         return {}
     q = focus_query.strip().lower()
@@ -411,6 +647,7 @@ def compute_focus_scores(
 
 @dataclass
 class ZipCodeReport:
+    usecase_key: str = "full-audit"
     included_files: List[str] = field(default_factory=list)
     excluded_entries: List[Tuple[str, str]] = field(default_factory=list)
     unchanged_delta_files: List[str] = field(default_factory=list)
@@ -452,8 +689,6 @@ class ZipCodeReport:
 
 
 class DualLogger:
-    """Writes each log line once to console stream and once to a log file."""
-
     def __init__(
         self, log_path: Path, backup_dir: Path, log_name: str, quiet: bool = False
     ) -> None:
@@ -573,7 +808,7 @@ def is_protected_system_path(path: Path) -> bool:
 def is_owned_packet_file(path: Path, prefix: str, log_name: str) -> bool:
     if not path.is_file():
         return False
-    if path.name in {log_name, MANIFEST_FILENAME}:
+    if path.name in {log_name, MANIFEST_FILENAME, SESSION_FILENAME}:
         return True
     if path.name.startswith(f"{prefix}_") and path.suffix == ".txt":
         return True
@@ -686,9 +921,7 @@ def _matches_any_glob(rel_posix: str, globs: List[str]) -> bool:
     return False
 
 
-def _collect_git_metadata(
-    root: Path, max_commits: int = 100
-) -> Tuple[Dict[str, int], str]:
+def _collect_git_metadata(root: Path, max_commits: int = 100) -> Tuple[Dict[str, int], str]:
     change_counts: Dict[str, int] = {}
     diff_chunks: List[str] = []
     try:
@@ -811,7 +1044,6 @@ def _match_py_string_opener(text: str, idx: int) -> Optional[str]:
 
 
 def strip_comments_safe(text: str, ext: str) -> str:
-    """Strip line/block comments outside string literals while keeping quotes & logic."""
     ext_l = ext.lower()
     style = COMMENT_STYLES.get(ext_l)
     if not style:
@@ -974,12 +1206,6 @@ def encode_hybrid_line_stream(
     indent_prefix: str = "^",
     max_segment_chars: int = 1200,
 ) -> List[str]:
-    """
-    Ultra-lean hybrid pack:
-    - Blank lines -> "" (collapsed between nl_token separators)
-    - Level 0 lines -> escaped body (no '^0 ' overhead unless it mimics an indent marker)
-    - Level > 0 lines -> '^<lvl> <body>'
-    """
     segment_limit = max(80, max_segment_chars)
     indent_step = max(1, indent_width)
     encoded_lines: List[str] = []
@@ -1082,11 +1308,13 @@ def _save_manifest_hashes(
     project_name: str,
     file_hashes: Dict[str, str],
     packet_meta: Optional[List[Dict[str, object]]] = None,
+    usecase_key: str = "full-audit",
 ) -> None:
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "app": f"{APP_NAME} v{APP_VERSION}",
         "project": project_name,
+        "usecase": usecase_key,
         "updated_at": datetime.now().isoformat(timespec="seconds"),
         "files": dict(sorted(file_hashes.items())),
         "packets": packet_meta or [],
@@ -1103,7 +1331,6 @@ def decode_packet_sources(
     indent_prefix: str = "^",
     verify_manifest: Optional[Path] = None,
 ) -> Tuple[int, Path]:
-    """Deterministically decompress ~F:<path> / ~E blocks from packet file(s) or folder."""
     if packet_source.is_dir():
         files = sorted(
             p
@@ -1221,7 +1448,6 @@ def apply_llm_response_to_project(
     indent_prefix: str = "^",
     dry_run: bool = False,
 ) -> int:
-    """Apply ~F:<path>...~E blocks from an LLM reply back onto project files with backup."""
     if not response_file.is_file():
         print(
             f"[✗] LLM response file not found: '{response_file}' | FIX: Save the LLM reply to '{response_file}' or pass --input <file>.",
@@ -1263,9 +1489,7 @@ def apply_llm_response_to_project(
                 )
                 sys.exit(1)
             if dry_run:
-                print(
-                    f"[DRY-RUN] Would update: '{target}' ({len(decoded_lines)} lines)"
-                )
+                print(f"[DRY-RUN] Would update: '{target}' ({len(decoded_lines)} lines)")
             else:
                 if target.is_file():
                     b_target = patch_backup / current_rel
@@ -1649,7 +1873,10 @@ def collect_grouped_files(
             if cand_file_abs in excluded_file_strs:
                 excluded_entries.append((rel_posix, "self-skipped(--self to include)"))
                 continue
-            if rel_posix.endswith(".ztxt.txt") or fname == MANIFEST_FILENAME:
+            if rel_posix.endswith(".ztxt.txt") or fname in {
+                MANIFEST_FILENAME,
+                SESSION_FILENAME,
+            }:
                 excluded_entries.append((rel_posix, "compressed/manifest-artifact"))
                 continue
             if not include_lockfiles and fname in LOCKFILE_NAMES:
@@ -1767,9 +1994,7 @@ def compute_manual_file_by_file_tokens(
             per_chunk_overhead = header + "continued next prompt\n"
             total_tokens += estimate_tokens(
                 raw_content, encoding_name=encoding_name
-            ) + chunks * estimate_tokens(
-                per_chunk_overhead, encoding_name=encoding_name
-            )
+            ) + chunks * estimate_tokens(per_chunk_overhead, encoding_name=encoding_name)
     return total_tokens, files_count, continuation_prompts
 
 
@@ -1781,12 +2006,12 @@ def build_rules_block(
     indent_width: int,
     end_signal: str = END_SIGNAL,
     template_text: str = "",
+    usecase_key: str = "full-audit",
 ) -> str:
-    """Strict protocol block embedded in packet 01 (or packet 00 with --split-rules)."""
     prefix_tpl = f"{template_text.strip()}\n" if template_text.strip() else ""
     return (
         f"{prefix_tpl}"
-        f"# RULES:{project_name}|PKTS={total_pkts:02d}\n"
+        f"# RULES:{project_name}|USECASE={usecase_key}|PKTS={total_pkts:02d}\n"
         f"Format: ~F:<path> starts file, ~E ends file. Join lines with '{nl_token}' (escape \\{nl_token}). "
         f"'{indent_prefix}<lvl> ' = <lvl>*{indent_width} spaces; no prefix = 0 spaces; empty between '{nl_token}' = blank line.\n"
         f"STOP: STRICT LOCK — DO NOT emit analysis, explanations, code edits, or answers before '{end_signal}' is received on the LAST line of the final packet. "
@@ -1824,9 +2049,9 @@ def build_minimal_packets(
     auto_skeleton_chars: int = 60000,
     auto_skeleton_out: Optional[List[str]] = None,
     template_text: str = "",
+    usecase_key: str = "full-audit",
     packet_meta_out: Optional[List[Dict[str, object]]] = None,
 ) -> List[List[str]]:
-    """Build compact packets with minimal header overhead and a final-packet end signal."""
     usable_lines = max(35, max_lines - max(0, reserve_lines))
     stream: List[Tuple[str, str]] = []
 
@@ -1912,6 +2137,7 @@ def build_minimal_packets(
                     indent_width=indent_width,
                     end_signal=end_signal,
                     template_text=template_text,
+                    usecase_key=usecase_key,
                 )
             )
         if with_header and pkt_idx == 1:
@@ -2195,6 +2421,7 @@ def manage_directories_and_write(
                     indent_width=indent_width,
                     end_signal=END_SIGNAL,
                     template_text=template_text,
+                    usecase_key=report.usecase_key,
                 )
                 + "\n"
             )
@@ -2207,10 +2434,7 @@ def manage_directories_and_write(
             )
 
         for idx, lines in enumerate(packets, start=1):
-            if (
-                selected_packet_indices is not None
-                and idx not in selected_packet_indices
-            ):
+            if selected_packet_indices is not None and idx not in selected_packet_indices:
                 continue
             out_file = packets_out_dir / f"{prefix}_{idx:02d}.txt"
             payload = "\n".join(lines).rstrip() + "\n"
@@ -2225,7 +2449,11 @@ def manage_directories_and_write(
 
         manifest_path = packets_out_dir / MANIFEST_FILENAME
         _save_manifest_hashes(
-            manifest_path, project_name, report.file_hashes, report.packet_meta
+            manifest_path,
+            project_name,
+            report.file_hashes,
+            report.packet_meta,
+            usecase_key=report.usecase_key,
         )
         logger.info(
             f"  [✓] {manifest_path.name:<15} | {len(report.file_hashes)} SHA-256 checksum(s)"
@@ -2270,6 +2498,7 @@ def manage_directories_and_write(
         report.compressed_output_lines = total_out_lines
         usable_limit = max(35, max_lines - max(0, reserve_lines))
         logger.dashboard_header("SUMMARY & EFFICIENCY METRICS")
+        logger.metric("Active Use Case", report.usecase_key)
         logger.metric(
             "Packets Created",
             f"{report.packet_count} (of {len(packets)} total) packet(s)"
@@ -2331,11 +2560,11 @@ Note      : Keep any external API keys or credentials in .env or secrets."""
 
 def print_friendly_help() -> None:
     print(
-        f"""{APP_NAME} v{APP_VERSION} — Aether Codebase & Text Compression Packetizer
+        f"""{APP_NAME} v{APP_VERSION} — Prism Dynamic Use-Case Codebase & Text Packetizer
 Usage:
-  python zipcode.py [--folder <project_folder>] [--output <output_folder>] [options]
-  python zipcode.py --repo <git_url> [--target-tokens 6000] [--skeleton]
-  python zipcode.py --focus <file_or_symbol> [--folder <project_folder>]
+  python zipcode.py [--folder <project_folder>] [--usecase <name|1-6>] [--switch-usecase]
+  python zipcode.py --repo <git_url> [--usecase architecture]
+  python zipcode.py --focus <file_or_symbol> [--usecase bug-hunt]
   python zipcode.py --decompress [--input <packet_file_or_dir>] [--output <restore_folder>]
   python zipcode.py --apply-response [--input <llm_reply_txt>] [--folder <project_folder>] [--dry-run]
   python zipcode.py --since-last-run [--folder <project_folder>]
@@ -2361,16 +2590,28 @@ def parse_args() -> argparse.Namespace:
         "--folder", type=Path, default=None, help="Target project folder path"
     )
     parser.add_argument(
-        "--repo",
-        type=str,
-        default=None,
-        help="Remote Git repository URL to clone & pack",
+        "--repo", type=str, default=None, help="Remote Git repository URL to clone & pack"
     )
     parser.add_argument(
         "--output", type=Path, default=None, help="Target output folder path"
     )
     parser.add_argument(
         "--input", type=Path, default=None, help="Input file/folder path"
+    )
+    parser.add_argument(
+        "--usecase",
+        "--use-case",
+        dest="usecase",
+        type=str,
+        default=None,
+        help="Use case (full-audit|architecture|bug-hunt|data-science|fast-context|custom or 1-6)",
+    )
+    parser.add_argument(
+        "--switch-usecase",
+        "--switch",
+        dest="switch_usecase",
+        action="store_true",
+        help="Force interactive use-case switch menu and reset 5-run session",
     )
     parser.add_argument(
         "--decompress",
@@ -2534,9 +2775,7 @@ def parse_args() -> argparse.Namespace:
         help="Max single file size in bytes",
     )
     parser.add_argument(
-        "--keep-comments",
-        action="store_true",
-        help="Keep comments instead of stripping",
+        "--keep-comments", action="store_true", help="Keep comments instead of stripping"
     )
     parser.add_argument(
         "--no-pack-lines", action="store_true", help="Disable line packing"
@@ -2630,6 +2869,7 @@ def parse_args() -> argparse.Namespace:
     )
 
     args = parser.parse_args()
+    args._explicit_skeleton = bool(args.skeleton)
     if args.show_author:
         print_author_info()
         sys.exit(0)
@@ -2653,9 +2893,14 @@ def _resolve_target_path(raw: Optional[Path], base: Path, fallback_rel: Path) ->
 
 def main() -> None:
     args = parse_args()
-    pack_lines = not args.no_pack_lines
     script_path = Path(__file__).resolve()
     script_root = script_path.parent
+    ui = TerminalUI(quiet=args.quiet)
+
+    session_file = script_root / SESSION_FILENAME
+    active_usecase, uc_reason = resolve_effective_usecase(args, session_file, ui)
+    apply_usecase_to_args(args, active_usecase)
+    pack_lines = not args.no_pack_lines
 
     if args.start_fresh:
         target_root = (
@@ -2819,6 +3064,7 @@ def main() -> None:
         )
         logger.dashboard_header(f"{APP_NAME} v{APP_VERSION} RUN DASHBOARD")
         logger.metric("Started At", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        logger.metric("Use Case", f"{active_usecase} ({uc_reason})")
         logger.metric(
             "Input (Read From)",
             f"{args.repo or root} ({'remote' if args.repo else ('explicit' if explicit_folder else 'zipcode root')})",
@@ -2892,6 +3138,7 @@ def main() -> None:
             )
         )
         report = ZipCodeReport(
+            usecase_key=active_usecase,
             included_files=all_paths,
             excluded_entries=excluded_entries,
             unchanged_delta_files=unchanged_delta,
@@ -2965,6 +3212,7 @@ def main() -> None:
             auto_skeleton_chars=args.auto_skeleton_chars,
             auto_skeleton_out=auto_skeleton_files,
             template_text=template_text,
+            usecase_key=active_usecase,
             packet_meta_out=packet_meta,
         )
         ok = manage_directories_and_write(
