@@ -1,44 +1,93 @@
-# ZipCode (`v6.5.0-aether`)
+<div align="center">
 
-**ZipCode** is a Python codebase and text packetizer built by **Adnaan Shah** (`adnaanzshah`) that compresses source files, data files, notebooks, and text prompts into LLM-ready packets (`packet_01.txt`, `packet_02.txt`, ...) with backup rotation, SHA-256 manifest tracking, auto-skeletonization for large files, lossless decompression (`--decompress`), and round-trip LLM response patching (`--apply-response`).
+# ZIPCODE
 
-- **Author:** Adnaan Shah (`adnaan.shah.dev@gmail.com`)
-- **GitHub:** `https://github.com/adnaanzshah`
-- **LinkedIn:** `https://www.linkedin.com/in/adnaanzshah`
-- **Repository:** `https://github.com/adnaanzshah/Code-Compressor---Zip-Code.git`
-- **Project Directory:** `C:\SandBox\Projects\Code Compressor  - Zip Code`
+### Pure `#000000` & `#FFFFFF` Codebase Packetizer · iOS & macOS Precision
 
----
+**Source · Data · Notebooks · Prompts → LLM-Ready Packets (`#000000` / `#FFFFFF`)**
 
-## Why ZipCode Works Better
+[![Version](https://img.shields.io/badge/version-v6.5.0--aether-000000?style=for-the-badge&labelColor=FFFFFF&color=000000)](#)
+[![Author](https://img.shields.io/badge/author-adnaanzshah-000000?style=for-the-badge&labelColor=FFFFFF&color=000000)](https://github.com/adnaanzshah)
+[![Language](https://img.shields.io/badge/runtime-Python-000000?style=for-the-badge&labelColor=FFFFFF&color=000000)](#)
+[![Palette](https://img.shields.io/badge/palette-%23000000%20%2F%20%23FFFFFF-000000?style=for-the-badge&labelColor=FFFFFF&color=000000)](#)
 
-Many repository packers dump raw files or require manual flags before summarizing data or framing prompts. **ZipCode** combines intelligent preprocessing, lossless line packing, multi-packet flow control, and workspace automation out of the box:
+`C:\SandBox\Projects\Code Compressor  - Zip Code`  
+`https://github.com/adnaanzshah/Code-Compressor---Zip-Code.git`
 
-- **Adaptive Auto-Skeleton on Oversized Files:** Single files exceeding `--auto-skeleton-chars` (default `60,000` characters) automatically extract structural signatures and line numbers rather than dumping huge raw file bodies (`0` disables auto-skeleton).
-- **Structured Multi-Packet Pacing (`HOLD` to `~PKT_END`):** Splits codebases into numbered packets within line and character budgets (`350` usable / `400` max lines with `50` lines reserved for prompts) and marks the final packet with `~PKT_END`.
-- **Automatic Backup & Log Rotation:** Clears old backup packets, archives previous packets into `outputs/backup/`, and rotates `outputs/zipcode.log` on each run.
-- **Full Round-Trip Loop:** Restores packed files with `--decompress` or applies `~F:<path>...~E` updates returned by an LLM onto project files with `--apply-response` (including `--dry-run`).
-- **Workspace & Text Utilities:** Supports `--fresh` workspace resets plus standalone text/prompt compression (`--init-prompt-file`, `--compress-text`, `--decompress-text`).
+</div>
 
 ---
 
-## How Compression Happens
+## Identity & Quick Control
 
-1. **File Filtering & Collection:** Walks `--folder`, skips build/cache/dependency directories and binary files, respects ignore rules and size limits, and records original line counts.
-2. **Transformation & Skeletonization:** Strips comments where supported, summarizes smart data formats where enabled, and extracts structural signatures with line numbers when a file exceeds the auto-skeleton threshold.
-3. **Hybrid Line & Indentation Packing:** Collapses blank lines, encodes indentation levels and escaped codec tokens, packs lines into packet bodies, rotates backups/logs, and writes `.zipcode_manifest.json`.
+> **Designed like a native macOS utility & iOS control surface:** high-contrast `#000000` ink on `#FFFFFF` glass, crisp hairline dividers, zero visual clutter, deterministic round-trip safety, and instant CLI actions.
+
+| Control | Value |
+| :--- | :--- |
+| **Author** | Adnaan Shah (`adnaan.shah.dev@gmail.com`) |
+| **GitHub** | `https://github.com/adnaanzshah` |
+| **LinkedIn** | `https://www.linkedin.com/in/adnaanzshah` |
+| **Repository** | `https://github.com/adnaanzshah/Code-Compressor---Zip-Code.git` |
+| **Local Workspace** | `C:\SandBox\Projects\Code Compressor  - Zip Code` |
 
 ---
 
-## How Tokens Are Saved & Measured
+## Why ZipCode Feels Native & Faster
 
-ZipCode estimates tokens using `tiktoken` when available (with a character fallback `max(1, (chars + 3) // 4)`):
+Many packers dump raw files blindly or force you to juggle flags before summarizing data or pacing multi-packet context. **ZipCode** treats context engineering like a fluid iOS/macOS workflow:
 
-- **Line & Indentation Compaction:** Joining lines with `~`, collapsing blank lines, and compacting indentation reduces total output lines (`86.3%` to `99.5%` across recorded runs).
-- **Auto-Skeletonization for Large Files:** Extracting signatures on large files cuts token counts sharply when full-body line expansion is not needed.
-- **Fewer Continuation Prompts:** Grouping files into budgeted packets reduces repeated manual file headers and `"continued"` prompts.
+- **Adaptive Auto-Skeleton (`#000000` Focus):** Single files exceeding `--auto-skeleton-chars` (default `60,000` characters) automatically extract structural signatures and line numbers instead of flooding packets with massive raw bodies (`0` disables auto-skeleton).
+- **Fluid Multi-Packet Pacing (`HOLD` → `~PKT_END`):** Splits codebases into numbered packets within line and character budgets (`350` usable / `400` max lines with `50` lines reserved for prompts) and terminates the stream with `~PKT_END`.
+- **Automatic Backup & Log Rotation:** Clears old backup packets, moves prior packets into `outputs/backup/`, and rotates `outputs/zipcode.log` before writing fresh output.
+- **Round-Trip Restore & Patching:** Restores packed files back to disk via `--decompress` or applies `~F:<path>...~E` blocks returned by an LLM onto target files via `--apply-response` (supports `--dry-run`).
+- **Workspace & Text Utilities:** Includes `--fresh` workspace resets plus standalone text/prompt compression (`--init-prompt-file`, `--compress-text`, `--decompress-text`).
 
-### Recorded Run Results
+---
+
+## Fluid Compression Pipeline
+
+```text
+[ Source & Text Files ]
+          │
+          ▼
+ ┌────────────────────────────────────────────────────────┐
+ │ 1. Filter & Guard                                      │
+ │    Walk --folder · Skip build/cache/binary · Guard     │
+ └───────────────────────────┬────────────────────────────┘
+                             │
+                             ▼
+ ┌────────────────────────────────────────────────────────┐
+ │ 2. Transform & Skeletonize                             │
+ │    Strip comments · Smart data summary · Auto-skeleton │
+ └───────────────────────────┬────────────────────────────┘
+                             │
+                             ▼
+ ┌────────────────────────────────────────────────────────┐
+ │ 3. Hybrid Line & Indentation Pack                     │
+ │    Collapse blanks · Encode indent & escapes · Join ~  │
+ └───────────────────────────┬────────────────────────────┘
+                             │
+                             ▼
+ ┌────────────────────────────────────────────────────────┐
+ │ 4. Packetize, Rotate & Manifest                        │
+ │    Budget lines/chars · ~PKT_END · Rotate backup/log  │
+ └───────────────────────────┬────────────────────────────┘
+                             │
+                             ▼
+ [ outputs/packets/ + .zipcode_manifest.json ]
+```
+
+---
+
+## Token Savings & Telemetry
+
+ZipCode estimates tokens via `tiktoken` when available, falling back to `max(1, (chars + 3) // 4)`:
+
+- **Line & Indentation Compaction:** Collapsing blank lines, compacting indentation, and joining packed segments with `~` cuts line counts by **`86.3%` to `99.5%`** across recorded runs.
+- **Auto-Skeletonization for Large Files:** Extracting signatures on oversized files slashes token volume when full-body line expansion is unnecessary.
+- **Fewer Continuation Prompts:** Grouping content into budgeted packets avoids repeating manual file headers and `"continued"` prompts.
+
+### Recorded Telemetry
 
 | Version | Target / Command | Original Lines | Compressed Lines | Line Reduction | Manual File-by-File Est. | ZipCode Packet Tokens | Tokens Saved | Efficiency Gain |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -53,7 +102,7 @@ ZipCode estimates tokens using `tiktoken` when available (with a character fallb
 
 ---
 
-## Usage & CLI Reference
+## Command Dock
 
 Run from `C:\SandBox\Projects\Code Compressor  - Zip Code`:
 
