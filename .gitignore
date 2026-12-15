@@ -1,0 +1,17 @@
+
+inputs/
+
+outputs/
+
+*.log
+
+*.ztxt.txt
+
+.zipcode_manifest.json
+
+.zipcode_session.json
+
+__pycache__/
+
+*.pyc
+
