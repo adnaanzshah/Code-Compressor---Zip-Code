@@ -2,16 +2,12 @@
 
 # ZIPCODE
 
-### Pure `#000000` & `#FFFFFF` Codebase Packetizer · iOS & macOS Precision
-
 **Source · Data · Notebooks · Prompts → LLM-Ready Packets (`#000000` / `#FFFFFF`)**
 
 [![Version](https://img.shields.io/badge/version-v6.5.0--aether-000000?style=for-the-badge&labelColor=FFFFFF&color=000000)](#)
 [![Author](https://img.shields.io/badge/author-adnaanzshah-000000?style=for-the-badge&labelColor=FFFFFF&color=000000)](https://github.com/adnaanzshah)
 [![Language](https://img.shields.io/badge/runtime-Python-000000?style=for-the-badge&labelColor=FFFFFF&color=000000)](#)
-[![Palette](https://img.shields.io/badge/palette-%23000000%20%2F%20%23FFFFFF-000000?style=for-the-badge&labelColor=FFFFFF&color=000000)](#)
 
-`C:\SandBox\Projects\Code Compressor  - Zip Code`  
 `https://github.com/adnaanzshah/Code-Compressor---Zip-Code.git`
 
 </div>
@@ -19,8 +15,6 @@
 ---
 
 ## Identity & Quick Control
-
-> **Designed like a native macOS utility & iOS control surface:** high-contrast `#000000` ink on `#FFFFFF` glass, crisp hairline dividers, zero visual clutter, deterministic round-trip safety, and instant CLI actions.
 
 | Control | Value |
 | :--- | :--- |
